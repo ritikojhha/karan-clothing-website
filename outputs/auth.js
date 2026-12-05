@@ -1,0 +1,48 @@
+(() => {
+  const USERS='karan-admin-users', SESSION='karan-customer';
+  const read=(k,f)=>{try{return JSON.parse(localStorage.getItem(k))??f}catch{return f}},write=(k,v)=>localStorage.setItem(k,JSON.stringify(v));
+  const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  let mode='register',pending=null;
+  const current=()=>read(SESSION,null),modal=()=>document.getElementById('accountAuthModal');
+  function mount(){if(modal())return modal();const el=document.createElement('div');el.id='accountAuthModal';el.className='auth-backdrop';el.hidden=true;el.innerHTML='<section class="auth-dialog" role="dialog" aria-modal="true" aria-labelledby="authTitle"><button class="auth-close" type="button" aria-label="Close">×</button><span class="eyebrow">KARAN CLOTHING ACCOUNT</span><div class="auth-body"></div></section>';document.body.append(el);el.addEventListener('click',e=>{if(e.target===el||e.target.closest('.auth-close'))close()});el.addEventListener('keydown',e=>{if(e.key==='Escape')close()});return el}
+  function close(){if(modal()){modal().hidden=true;document.body.classList.remove('auth-open')}}
+  function open(opts={}){pending=opts.action||pending;mode=opts.mode||(current()?'signed-in':'register');const el=mount();el.hidden=false;document.body.classList.add('auth-open');render();setTimeout(()=>el.querySelector('input')?.focus(),0)}
+  function require(action){if(current())return true;open({action});return false}
+  function error(message){const body=mount().querySelector('.auth-body');let el=body.querySelector('.auth-error');if(!el){el=document.createElement('p');el.className='auth-error';body.prepend(el)}el.textContent=message}
+  function finish(user){const active={...user,name:user.name||`${user.firstName||''} ${user.lastName||''}`.trim(),signedInAt:new Date().toISOString()};write(SESSION,active);close();document.dispatchEvent(new CustomEvent('karan:auth-updated'));document.dispatchEvent(new CustomEvent('karan:auth-complete',{detail:{action:pending,user:active}}));pending=null}
+  function render(){const body=mount().querySelector('.auth-body');
+    if(mode==='signed-in'){const u=current(),href=location.pathname.includes('/pages/')?'customer.html':'pages/customer.html';body.innerHTML=`<h2 id="authTitle">Your account</h2><p class="auth-intro">Welcome, ${esc(u?.firstName||u?.name||'customer')}.</p><div class="auth-user-card"><b>${esc(u?.name||'')}</b><span>${esc(u?.email||'')}</span><span>${esc(u?.phone||'')}</span><small>${esc(u?.buyerType||'Customer')}</small></div><div class="auth-actions"><a class="button primary" href="${href}">My account ↗</a><button type="button" class="button outline" data-auth-signout>Sign out</button></div>`;body.querySelector('[data-auth-signout]').onclick=()=>{localStorage.removeItem(SESSION);mode='register';render();document.dispatchEvent(new CustomEvent('karan:auth-updated'))};return}
+    if(mode==='login'){body.innerHTML='<h2 id="authTitle">Sign in</h2><p class="auth-intro">Enter the email and phone number saved with your account on this browser.</p><form id="authForm" class="auth-form"><label>Email address<input name="email" type="email" autocomplete="email" required placeholder="you@example.com"></label><label>Phone number<input name="phone" type="tel" autocomplete="tel" required placeholder="+91"></label><div class="auth-actions"><button type="button" data-auth-mode="register" class="button outline">Create account</button><button class="button primary">Sign in</button></div></form><small class="auth-fineprint">No email or phone verification is used.</small>'}
+    else{body.innerHTML='<h2 id="authTitle">Create your account</h2><p class="auth-intro">Fill in all details to create your account.</p><form id="authForm" class="auth-form"><div class="auth-name-grid"><label>First name<input name="firstName" autocomplete="given-name" required></label><label>Last name<input name="lastName" autocomplete="family-name" required></label></div><label>Email address<input name="email" type="email" autocomplete="email" required placeholder="you@example.com"></label><label>Phone number<input name="phone" type="tel" autocomplete="tel" required placeholder="+91"></label><label>You are a<select name="buyerType" required><option value="">Choose your business type</option><option>Wholesaler</option><option>Manufacturer</option><option>Retail buyer</option><option>Boutique</option><option>Clothing brand</option><option>Designer</option><option>Other business</option></select></label><div class="auth-actions"><button type="button" data-auth-mode="login" class="button outline">Already have an account?</button><button class="button primary">Create account</button></div></form><small class="auth-fineprint">All fields are required. Your account is saved in this browser preview.</small>'}
+    body.querySelector('[data-auth-mode]')?.addEventListener('click',e=>{mode=e.currentTarget.dataset.authMode;render()});body.querySelector('#authForm')?.addEventListener('submit',e=>{e.preventDefault();const d=Object.fromEntries(new FormData(e.currentTarget));d.email=d.email.trim().toLowerCase();d.phone=d.phone.trim();const users=read(USERS,[]);if(mode==='login'){const found=users.find(u=>u.email?.toLowerCase()===d.email&&u.phone===d.phone);if(!found)return error('No matching account was found in this browser. Check the details or create an account.');return finish(found)}if(users.some(u=>u.email?.toLowerCase()===d.email))return error('This email already has an account. Use “Already have an account?” to sign in.');d.firstName=d.firstName.trim();d.lastName=d.lastName.trim();d.name=`${d.firstName} ${d.lastName}`;const user={id:'customer-'+Date.now().toString(36),...d,status:'active',createdAt:new Date().toISOString()};users.unshift(user);write(USERS,users);finish(user)})
+  }
+  document.addEventListener('click',e=>{const t=e.target.closest('[data-open-auth]');if(!t)return;e.preventDefault();document.getElementById('headerPopover')?.setAttribute('hidden','');document.getElementById('headerPopover')?.removeAttribute('data-open');open({mode:t.dataset.authMode||undefined})});
+
+  const VISITOR_LEADS='karan-admin-visitor-leads', VISITOR_STARTED='karan-visitor-started-at-v2', VISITOR_DONE='karan-visitor-contact-submitted';
+  const VISITOR_PROMPT_DELAY=4*60*1000;
+  function visitorPromptCompleted(){
+    if(localStorage.getItem(VISITOR_DONE)==='true'||document.cookie.split('; ').some(cookie=>cookie.startsWith(VISITOR_DONE+'=true')))return true;
+    if(sessionStorage.getItem(VISITOR_DONE)==='true'){markVisitorPromptCompleted();return true}
+    return false;
+  }
+  function markVisitorPromptCompleted(){
+    localStorage.setItem(VISITOR_DONE,'true');
+    document.cookie=`${VISITOR_DONE}=true; Max-Age=31536000; Path=/; SameSite=Lax${location.protocol==='https:'?'; Secure':''}`;
+  }
+  function showVisitorPrompt(){
+    if(visitorPromptCompleted()||current()?.phone||document.getElementById('visitorContactPrompt'))return;
+    const overlay=document.createElement('div');overlay.id='visitorContactPrompt';overlay.className='auth-backdrop visitor-contact-backdrop';overlay.innerHTML='<section class="auth-dialog visitor-contact-dialog" role="dialog" aria-modal="true" aria-labelledby="visitorPromptTitle"><span class="eyebrow">KEEP EXPLORING KARAN CLOTHING</span><div class="auth-body"><h2 id="visitorPromptTitle">A quick detail before you continue</h2><p class="auth-intro">Share your name and phone number so our team can help with fabric enquiries. Submit this form to continue browsing.</p><form id="visitorContactForm" class="auth-form"><label>Your name<input name="name" autocomplete="name" required></label><label>Phone number<input name="phone" type="tel" inputmode="tel" autocomplete="tel" minlength="8" maxlength="18" pattern="[+0-9()\\s-]{8,18}" required placeholder="+91"></label><button class="button primary">Continue browsing</button><small class="auth-fineprint">Your contact is saved in this browser preview for the Karan Clothing team.</small></form></div></section>';
+    document.body.append(overlay);
+    overlay.querySelector('#visitorContactForm').addEventListener('submit',event=>{event.preventDefault();const data=Object.fromEntries(new FormData(event.currentTarget));const digits=data.phone.replace(/\D/g,'');if(digits.length<8||digits.length>15){event.currentTarget.querySelector('[name=phone]').setCustomValidity('Enter a valid phone number.');event.currentTarget.querySelector('[name=phone]').reportValidity();return}event.currentTarget.querySelector('[name=phone]').setCustomValidity('');const leads=read(VISITOR_LEADS,[]);leads.unshift({id:'visitor-'+Date.now().toString(36),name:data.name.trim(),phone:data.phone.trim(),createdAt:new Date().toISOString(),page:location.pathname});write(VISITOR_LEADS,leads);markVisitorPromptCompleted();overlay.remove();});
+    setTimeout(()=>overlay.querySelector('input')?.focus(),50);
+  }
+  function startVisitorTimer(){
+    if(visitorPromptCompleted()||current()?.phone)return;
+    let started=Number(sessionStorage.getItem(VISITOR_STARTED));if(!started){started=Date.now();sessionStorage.setItem(VISITOR_STARTED,String(started))}
+    setTimeout(showVisitorPrompt,Math.max(0,VISITOR_PROMPT_DELAY-(Date.now()-started)));
+  }
+  if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',startVisitorTimer,{once:true});else startVisitorTimer();
+
+  window.KaranAuth={open,require,isSignedIn:()=>!!current(),currentUser:current};
+  document.addEventListener('karan:auth-updated',()=>document.querySelectorAll('[data-header-popover="account"] span').forEach(s=>s.textContent=current()?'My account':'Account'));
+})();
